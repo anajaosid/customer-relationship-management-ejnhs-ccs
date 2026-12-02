@@ -1,18 +1,18 @@
 // Cache only this app's public shell. Never cache room traffic or case notes.
 const PREFIX = "relaydesk-static:" + self.registration.scope + ":";
-const CACHE = PREFIX + "v8";
+const CACHE = PREFIX + "v9";
 const FILES = [
   "./index.html",
-  "./css/main.css?v=8",
-  "./js/app.js?v=8",
-  "./js/scenarios.js?v=8", "./js/settings.js?v=8", "./js/media-call.js?v=8",
-  "./js/ringer.js?v=8",
-  "./js/network-config.js?v=8",
-  "./js/network.js?v=8",
-  "./js/room-setup.js?v=8",
-  "./js/p2p.js?v=8",
-  "./js/storage.js?v=8",
-  "./js/reset.js?v=8",
+  "./css/main.css?v=9",
+  "./js/app.js?v=9", "./js/directory.js?v=9", "./js/call-review.js?v=9",
+  "./js/scenarios.js?v=9", "./js/settings.js?v=9", "./js/media-call.js?v=9",
+  "./js/ringer.js?v=9",
+  "./js/network-config.js?v=9",
+  "./js/network.js?v=9",
+  "./js/room-setup.js?v=9",
+  "./js/p2p.js?v=9",
+  "./js/storage.js?v=9",
+  "./js/reset.js?v=9",
   "./vendor/peerjs.min.js",
   "./manifest.json",
   "./assets/fonts/source-sans-3-latin.woff2",

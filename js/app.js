@@ -232,8 +232,8 @@ const coaching = [
     "Data alerts active · Existing plan retained",
   ],
 ];
-expandScenarioLibrary(D,coaching);
-practicePrefs=readDeskPrefs();
+expandScenarioLibrary(D, coaching);
+practicePrefs = readDeskPrefs();
 let historyList = load("relay-history", []),
   view = "Overview",
   filter = "All levels",
@@ -260,7 +260,7 @@ function drawer(v) {
   $(".mobilemenu").setAttribute("aria-expanded", v);
 }
 const navLabels = {
-  Settings:"Settings",
+  Settings: "Settings",
   Overview: "Practice floor",
   "Scenario library": "Scenario library",
   "Live call room": "Live rooms",
@@ -269,6 +269,7 @@ const navLabels = {
   "Active session": "Current call",
 };
 function render() {
+  clearReviewURLs();
   let links = [
     "Overview",
     "Live call room",
@@ -290,8 +291,11 @@ function render() {
             ? historyPage()
             : view === "Agent handbook"
               ? guide()
-              : view === "Settings" ? settingsPage() : consolePage();
+              : view === "Settings"
+                ? settingsPage()
+                : consolePage();
   $("#content").innerHTML = body;
+  if (view === "Settings") loadReviews();
   tick();
 }
 function browse() {
@@ -317,12 +321,15 @@ function refreshCards() {
 }
 function cards(full) {
   return (
-    chosenCases().filter(
-      (d) =>
-        (filter === "All levels" || d.level === filter) &&
-        (!full ||
-          (d.name + " " + d.issue + " " + d.summary).toLowerCase().includes(search.toLowerCase())),
-    )
+    chosenCases()
+      .filter(
+        (d) =>
+          (filter === "All levels" || d.level === filter) &&
+          (!full ||
+            (d.name + " " + d.issue + " " + d.summary)
+              .toLowerCase()
+              .includes(search.toLowerCase())),
+      )
       .map(
         (d) =>
           `<article class="card" style="--tint:${d.tint};--accent:${d.accent}"><div class="deskcover"><span class="desknumber">${d.direction} <b>0${d.desk + 1}</b></span><img src="./assets/desks/${d.code}.svg" alt=""></div><div class="cardbody"><div class="cardline"><span>${d.level}</span><i></i><span>${d.time} min</span><button class="practice-alone" onclick="beginSolo(${d.id})">Practice solo ${I("arrow-up-right")}</button></div><h3><button class="title-link" onclick="briefing(${d.id})" aria-label="Open ${d.name} scenario">${d.name}${I("arrow-up-right")}</button></h3><span class="case-caption">${esc(d.issue)}</span><p>${esc(d.summary)}</p></div><div class="room-actions"><button onclick="startLive(${d.id})">${I("plus")} Create room</button><button onclick="joinForm(${d.id})">Join room ${I("arrow-right")}</button></div></article>`,
@@ -384,7 +391,7 @@ function roomPage() {
       "Live call room",
       "Practice together. One person takes the agent seat; the other plays the customer.",
     ) +
-    `<div class="livegrid"><section class="panel"><span class="tile" style="--tint:#fff0e4;--accent:#ad653c">${I("headset")}</span><div class="case-id">01 / CREATE</div><h3>Host a practice call</h3><p>Choose an industry, create your room, and share its code with your partner.</p><label class="field">Practice scenario<select id="roomscenario">${D.map((d) => `<option value="${d.id}">${d.name} — ${d.issue} (${d.direction})</option>`).join("")}</select></label>${button("Create live room", "startLive(+$('#roomscenario').value)", "orange", "plus")}</section><section class="panel"><span class="tile" style="--tint:#e9f1fa;--accent:#5483ae">${I("users")}</span><div class="case-id">02 / JOIN</div><h3>Join your partner</h3><p>Enter the creator’s code to open the right scenario and answer the call.</p><form onsubmit="event.preventDefault();joinLive(this.code.value)"><label class="field">Room code<input name="code" placeholder="e.g. 2K7BRM"  required autocapitalize="characters" autocomplete="off"></label><button class="btn dark">${I("radio")}Join room</button></form></section></div><div class="privacy">${I("shield-check")}No account or database required. Audio is live and is never recorded by EJNHS CCS CRM.</div>`
+    `<div class="livegrid"><section class="panel"><span class="tile" style="--tint:#fff0e4;--accent:#ad653c">${I("headset")}</span><div class="case-id">01 / CREATE</div><h3>Host a practice call</h3><p>Choose an industry, create your room, and share its code with your partner.</p><label class="field">Practice scenario<select id="roomscenario">${D.map((d) => `<option value="${d.id}">${d.name} — ${d.issue} (${d.direction})</option>`).join("")}</select></label>${button("Create live room", "startLive(+$('#roomscenario').value)", "orange", "plus")}</section><section class="panel"><span class="tile" style="--tint:#e9f1fa;--accent:#5483ae">${I("users")}</span><div class="case-id">02 / JOIN</div><h3>Join your partner</h3><p>Enter the creator’s code to open the right scenario and answer the call.</p><form onsubmit="event.preventDefault();joinLive(this.code.value)"><label class="field">Room code<input name="code" placeholder="e.g. 2K7BRM"  required autocapitalize="characters" autocomplete="off"></label><button class="btn dark">${I("radio")}Join room</button></form></section></div><div class="privacy">${I("shield-check")}No sign-in. Calls are logged locally. Audio is saved on both devices only when both participants agree.</div>`
   );
 }
 function historyPage() {
@@ -435,7 +442,7 @@ function guide() {
     [
       "06",
       "Understand your data",
-      "Solo customers use scripted replies, not a real customer line. Rooms are temporary. On the static site, PeerJS Cloud helps devices find each other. EJNHS CCS CRM does not record messages or audio. Completed cases stay on this device. Practice names and fictional customer details are shared with the other participant for this session.",
+      "Solo customers use scripted replies, not a real customer line. Rooms are temporary. On the static site, PeerJS Cloud helps devices find each other. With both participants’ consent, both devices save the call audio for local review in Settings. Completed cases stay on this device. Search the customer directory during the call and request a match. The customer must confirm before their full record opens.",
     ],
   ];
   return (
@@ -503,7 +510,7 @@ function consolePage() {
       d.name,
       `${a.role} seat · ${isLive ? "Live partner role-play" : "Solo practice with a scripted customer"}`,
     ) +
-    `<div class="statusbar"><div class="row">${I("headset")}<b>${isLive ? esc(live?.status || "Connecting…") : "Practice in progress"}</b></div><div class="row">${isLive && live?.code ? button('<span class="roomcode">' + live.code + "</span>", "copyCode()", "", "copy") : ""}<span id="elapsed" class="mono">0:00</span></div></div>${isLive ? callControls() + `<div class="participant-strip">Agent: <b>${esc(participant("Agent")?.name)}</b> &nbsp;·&nbsp; Customer: <b>${esc(participant("Customer")?.name)}</b></div>` : ""}${mobilePanes(a)}<div class="consolegrid" data-pane="${a.pane || "call"}"><div class="record-column"><section class="panel"><div class="eyebrow gray">${guest ? "YOUR FICTIONAL IDENTITY" : "CUSTOMER RECORD"}</div><div class="row" style="gap:12px;margin:14px 0">${tile(d)}<div><h3>${esc(participant("Customer")?.name || d.person)}</h3><small class="muted">Training account</small></div></div><dl class="details"><dt>Reference</dt><dd>RD-40${a.id + 12}</dd>${participant("Customer")?.city ? `<dt>City / branch</dt><dd>${esc(participant("Customer").city)}</dd>` : ""}${participant("Customer")?.callback ? `<dt>Callback</dt><dd>${esc(participant("Customer").callback)}</dd>` : ""}<dt>Service</dt><dd>${d.plan}</dd><dt>Verification</dt><dd>${a.verified ? "Verified" : "Not verified"}</dd></dl>${!guest && !a.verified ? button("Verify account", "verifyForm()", "", "shield-check") : ""}</section><section class="panel"><div class="eyebrow gray">CASE CONTEXT</div><h3>${d.issue}</h3>${participant("Customer")?.concern ? `<p><b>Customer request:</b> ${esc(participant("Customer").concern)}</p>` : ""}<p>${a.done ? coaching[a.id][6] : d.record}</p><div class="guide-card"><b>${guest ? "Customer cue" : "Service policy"}</b><p>${guest ? d.reply : d.policy}</p></div>${!guest ? (a.done ? `<span class="tag">${I("check")} ${d.result}</span>` : button(d.action, "caseAction()", "", "clipboard-list")) : ""}</section><section class="panel"><div class="eyebrow gray">ACCOUNT TIMELINE</div><h3>Contact history</h3><div class="timeline"><div><small>CURRENT INTERACTION</small><p>${a.done ? d.result : d.issue}</p></div><div><small>PREVIOUS UPDATE</small><p>${coaching[a.id][4]}</p></div><div><small>ACCOUNT HISTORY</small><p>${coaching[a.id][5]}</p></div></div></section></div><div class="work-column"><section class="panel conversation-panel"><div class="eyebrow gray">${isLive ? "PEER-TO-PEER" : "GUIDED PRACTICE"}</div><h3>${isLive ? "Room conversation" : "Call conversation"}</h3>${guest ? `<div class="brief"><b>${d.direction === "Outbound" ? "Your customer brief" : "Start with this request"}</b><p>“${esc(participant("Customer")?.concern || d.opening)}”</p></div>` : ""}<div class="chatbox" id="chatbox">${chatMarkup()}</div>${isLive ? `<form class="chatinput" onsubmit="event.preventDefault();sendChat(this.msg)"><input class="search" style="max-width:none;margin:0" name="msg" value="${esc(a.chatDraft || "")}" oninput="active.chatDraft=this.value" aria-label="Message your partner" required maxlength="1000" placeholder="Message your partner…"><button class="btn" aria-label="Send message">${I("send")}</button></form>` : soloControls()}</section>${!guest ? `<section class="panel wrap-panel"><div class="eyebrow gray">AFTER-CALL WORK</div><h3>Case notes & wrap-up</h3><label class="field">Agent notes<textarea maxlength="3000" placeholder="Summarize the issue, action taken, and next steps…" oninput="active.notes=this.value">${esc(a.notes)}</textarea></label><div class="actions">${button("Wrap up session", "wrap()", "orange", "circle-check")}${!isLive ? button("Discard", "leavePrompt()") : ""}</div></section>` : ""}</div></div>`
+    `<div class="statusbar"><div class="row">${I("headset")}<b>${isLive ? esc(live?.status || "Connecting…") : "Practice in progress"}</b></div><div class="row">${isLive && live?.code ? button('<span class="roomcode">' + live.code + "</span>", "copyCode()", "", "copy") : ""}<span id="elapsed" class="mono">0:00</span></div></div>${isLive ? callControls() + `<div class="participant-strip">Agent: <b>${esc(participant("Agent")?.name)}</b> &nbsp;·&nbsp; Customer: <b>${esc(participant("Customer")?.name)}</b></div>` : ""}${guest && isLive ? confirmationBox() : ""}${mobilePanes(a)}<div class="consolegrid" data-pane="${a.pane || "call"}"><div class="record-column">${isLive && !guest && !a.verified ? lookupPanel() : `<section class="panel"><div class="eyebrow gray">${guest ? "YOUR FICTIONAL IDENTITY" : "CUSTOMER RECORD"}</div><div class="row" style="gap:12px;margin:14px 0">${tile(d)}<div><h3>${esc(participant("Customer")?.name || d.person)}</h3><small class="muted">Training account</small></div></div><dl class="details"><dt>Reference</dt><dd>${esc(isLive ? (guest ? live.ws.myRow?.ref : a.accountRef) : "RD-40" + (a.id + 12))}</dd>${participant("Customer")?.city ? `<dt>City / branch</dt><dd>${esc(participant("Customer").city)}</dd>` : ""}${participant("Customer")?.callback ? `<dt>Callback</dt><dd>${esc(participant("Customer").callback)}</dd>` : ""}<dt>Service</dt><dd>${d.plan}</dd><dt>Verification</dt><dd>${a.verified ? "Verified" : "Not verified"}</dd></dl>${!guest && !a.verified ? button("Verify account", "verifyForm()", "", "shield-check") : ""}</section><section class="panel"><div class="eyebrow gray">CASE CONTEXT</div><h3>${d.issue}</h3>${participant("Customer")?.concern ? `<p><b>Customer request:</b> ${esc(participant("Customer").concern)}</p>` : ""}<p>${a.done ? coaching[a.id][6] : d.record}</p><div class="guide-card"><b>${guest ? "Customer cue" : "Service policy"}</b><p>${guest ? d.reply : d.policy}</p></div>${!guest ? (a.done ? `<span class="tag">${I("check")} ${d.result}</span>` : button(d.action, "caseAction()", "", "clipboard-list")) : ""}</section><section class="panel"><div class="eyebrow gray">ACCOUNT TIMELINE</div><h3>Contact history</h3><div class="timeline"><div><small>CURRENT INTERACTION</small><p>${a.done ? d.result : d.issue}</p></div><div><small>PREVIOUS UPDATE</small><p>${coaching[a.id][4]}</p></div><div><small>ACCOUNT HISTORY</small><p>${coaching[a.id][5]}</p></div></div></section>`}</div><div class="work-column"><section class="panel conversation-panel"><div class="eyebrow gray">${isLive ? "PEER-TO-PEER" : "GUIDED PRACTICE"}</div><h3>${isLive ? "Room conversation" : "Call conversation"}</h3>${guest ? `<div class="brief"><b>${d.direction === "Outbound" ? "Your customer brief" : "Start with this request"}</b><p>“${esc(participant("Customer")?.concern || d.opening)}”</p></div>` : ""}<div class="chatbox" id="chatbox">${chatMarkup()}</div>${isLive ? `<form class="chatinput" onsubmit="event.preventDefault();sendChat(this.msg)"><input class="search" style="max-width:none;margin:0" name="msg" value="${esc(a.chatDraft || "")}" oninput="active.chatDraft=this.value" aria-label="Message your partner" required maxlength="1000" placeholder="Message your partner…"><button class="btn" aria-label="Send message">${I("send")}</button></form>` : soloControls()}</section>${!guest ? `<section class="panel wrap-panel"><div class="eyebrow gray">AFTER-CALL WORK</div><h3>Case notes & wrap-up</h3><label class="field">Agent notes<textarea maxlength="3000" placeholder="Summarize the issue, action taken, and next steps…" oninput="active.notes=this.value">${esc(a.notes)}</textarea></label><div class="actions">${button("Wrap up session", "wrap()", "orange", "circle-check")}${!isLive ? button("Discard", "leavePrompt()") : ""}</div></section>` : ""}</div></div>`
   );
 }
 function chatMarkup() {
@@ -540,7 +547,10 @@ function greet() {
   active.logs.push(
     {
       from: "Agent",
-      text:D[active.id].direction==="Outbound"?"Hello, I’m following up on your service request. Is this a good time? May I confirm your training reference?":"Thank you for calling. I can help with that. May I confirm your account name and training reference?",
+      text:
+        D[active.id].direction === "Outbound"
+          ? "Hello, I’m following up on your service request. Is this a good time? May I confirm your training reference?"
+          : "Thank you for calling. I can help with that. May I confirm your account name and training reference?",
     },
     {
       from: "Customer",
@@ -550,6 +560,7 @@ function greet() {
   render();
 }
 function verifyForm() {
+  if (active.mode === "live") return openDirectory();
   if (active.mode === "solo" && active.stage === 0)
     return toast("Greet the customer first.");
   show(
@@ -557,6 +568,7 @@ function verifyForm() {
   );
 }
 function verify(ref) {
+  if (active.mode === "live") return;
   if (ref.trim().toUpperCase() !== "RD-40" + (active.id + 12))
     return ($("#verifyerr").textContent =
       "The reference does not match. Confirm it with the customer.");
@@ -595,6 +607,7 @@ function caseAction() {
   );
 }
 function applyAction() {
+  if (!active?.verified || active.role !== "Agent") return;
   active.done = true;
   let d = D[active.id];
   active.logs.push({ from: "Case update", text: d.result + ". " + d.policy });
@@ -727,8 +740,8 @@ function callControls() {
   let l = live;
   if (!l) return "";
   if (l.phase === "ended")
-    return `<div class="actions connection-note"><span class="line-state">${I("phone-off")} Audio disconnected</span>${button(active.role === "Agent" ? "Discard session" : "Return to scenarios", active.role === "Agent" ? "leavePrompt()" : "disconnect();active=null;go('Scenario library')", "", "log-out")}</div>`;
-  return `<div class="actions connection-note">${button(l.micOn ? "Mute microphone" : l.stream ? "Unmute microphone" : "Enable microphone", "toggleMic()", "", l.micOn ? "mic" : "mic-off")}${button("Play partner audio", "playAudio()", "", "volume-2")}${button("End call", "endCall()", "end-call", "phone-off")}<span class="line-state">${I(l.peerMic ? "mic" : "mic-off")}${l.peerMic ? "Partner mic on" : "Partner mic off"}</span><span class="route-status">${esc(l.routeLabel||"")}</span></div>`;
+    return `<div class="actions connection-note"><span class="line-state">${I("phone-off")} Audio disconnected</span>${button("Recordings & log", "go('Settings')", "", "history")}${button(active.role === "Agent" ? "Discard session" : "Return to scenarios", active.role === "Agent" ? "leavePrompt()" : "disconnect();active=null;go('Scenario library')", "", "log-out")}</div>`;
+  return `<div class="actions connection-note">${button(l.micOn ? "Mute microphone" : l.stream ? "Unmute microphone" : "Enable microphone", "toggleMic()", "", l.micOn ? "mic" : "mic-off")}${button("Play partner audio", "playAudio()", "", "volume-2")}${button("End call", "endCall()", "end-call", "phone-off")}<span class="line-state">${I(l.peerMic ? "mic" : "mic-off")}${l.peerMic ? "Partner mic on" : "Partner mic off"}</span><span class="route-status">${esc(l.routeLabel || "")}</span><label>Partner volume <select onchange="setBoost(this.value)" ${l.gain ? "" : "disabled"}>${[1, 1.5, 2, 3, 4].map((n) => `<option value="${n}" ${l.boost === n ? "selected" : ""}>${n}×</option>`).join("")}</select></label><span class="tag" id="rec-badge" role="status">${esc(recordingLabel(l))}</span></div>`;
 }
 
 function lobby() {
@@ -743,7 +756,7 @@ function lobby() {
       d.name,
       `${esc(a.me.name)} · ${a.role} seat · ${d.direction} call`,
     ) +
-    `<section class="lobby"><div class="lobbyhead"><span>${I("radio")} PRACTICE LINE</span><span><i class="dot"></i> ${incoming ? "Incoming call" : host ? "Room open" : "Calling"}</span></div><div class="lobbybody"><span class="call-round ${incoming ? "ringing" : ""}">${I(incoming ? "phone-call" : host ? "headset" : "phone-call")}</span><div class="case-id">${a.role.toUpperCase()} STATION</div><h2>${incoming ? `Incoming ${otherSeat(a.role).toLowerCase()} call` : host ? "Your room is ready" : `Calling your ${otherSeat(a.role).toLowerCase()}…`}</h2><p>${incoming ? `${esc(a.partner?.name || "Your partner")} is on the line. Answer to begin the ${d.name.toLowerCase()} case.` : host ? `Invite your partner to join as the ${otherSeat(a.role).toLowerCase()}. Keep this tab open.` : "Your partner’s device is ringing. You’ll be connected when they answer."}</p>${host && !incoming ? `<div class="invitecode"><small>ROOM CODE</small><strong class="roomcode">${l.code}</strong><div class="actions callcenter">${button("Copy invite link", "shareInvite()", "dark", "arrow-up-right")}${button("Copy code", "copyCode()", "", "copy")}</div><p id="join-notice" role="status">${esc(l.joinNotice||"Waiting for a join request…")}</p></div>` : ""}${incoming ? `<div class="actions callcenter">${button("Answer call", "answerIncoming()", "answer", "phone-call")}${button("Decline", "cancelRoom()", "end-call", "phone-off")}${button(callRinger.source && callRinger.context?.state === "running" ? "Silence ringer" : "Enable ringer", "toggleCallRinger()", "", "volume-2")}</div>` : `<div class="actions callcenter">${button(l.micOn ? "Mute microphone" : "Enable microphone", "toggleMic()", "", l.micOn ? "mic" : "mic-off")}${button(host ? "Close room" : "Cancel call", "cancelRoom()", "", "phone-off")}</div>`}<small class="callhint">${I("headphones")} ${incoming ? "Answering requests microphone access." : "Use headphones for clearer two-way audio."}</small></div></section>`
+    `<section class="lobby"><div class="lobbyhead"><span>${I("radio")} PRACTICE LINE</span><span><i class="dot"></i> ${incoming ? "Incoming call" : host ? "Room open" : "Calling"}</span></div><div class="lobbybody"><span class="call-round ${incoming ? "ringing" : ""}">${I(incoming ? "phone-call" : host ? "headset" : "phone-call")}</span><div class="case-id">${a.role.toUpperCase()} STATION</div><h2>${incoming ? `Incoming ${otherSeat(a.role).toLowerCase()} call` : host ? "Your room is ready" : `Calling your ${otherSeat(a.role).toLowerCase()}…`}</h2><p>${incoming ? `${esc(a.partner?.name || "Your partner")} is on the line. Answer to begin the ${d.name.toLowerCase()} case.` : host ? `Invite your partner to join as the ${otherSeat(a.role).toLowerCase()}. Keep this tab open.` : "Your partner’s device is ringing. You’ll be connected when they answer."}</p>${host && !incoming ? `<div class="invitecode"><small>ROOM CODE</small><strong class="roomcode">${l.code}</strong><div class="actions callcenter">${button("Copy invite link", "shareInvite()", "dark", "arrow-up-right")}${button("Copy code", "copyCode()", "", "copy")}</div><p id="join-notice" role="status">${esc(l.joinNotice || "Waiting for a join request…")}</p></div>` : ""}${incoming ? `<div class="actions callcenter">${button("Answer call", "answerIncoming()", "answer", "phone-call")}${button("Decline", "cancelRoom()", "end-call", "phone-off")}${button(callRinger.source && callRinger.context?.state === "running" ? "Silence ringer" : "Enable ringer", "toggleCallRinger()", "", "volume-2")}</div>` : `<div class="actions callcenter">${button(l.micOn ? "Mute microphone" : "Enable microphone", "toggleMic()", "", l.micOn ? "mic" : "mic-off")}${button(host ? "Close room" : "Cancel call", "cancelRoom()", "", "phone-off")}</div>`}<small class="callhint">${I("headphones")} ${incoming ? "Answering requests microphone access." : "Use headphones for clearer two-way audio."}</small></div></section>`
   );
 }
 

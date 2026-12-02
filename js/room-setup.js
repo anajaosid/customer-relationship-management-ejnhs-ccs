@@ -8,6 +8,7 @@ function cleanProfile(p) {
   if (!name) return null;
   return {
     role: p.role,
+    consent: p.consent === true,
     name,
     city: p.role === "Customer" ? text("city", 70) : "",
     callback: p.role === "Customer" ? text("callback", 32) : "",
@@ -19,7 +20,7 @@ function participant(role) {
   return [active.me, active.partner].find((p) => p?.role === role) || null;
 }
 // The first character identifies the case, so a pasted code selects the correct desk and seat.
-const casePrefixes="123456ABCDEFGHJKLM";
+const casePrefixes = "123456ABCDEFGHJKLM";
 const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function makeRoomCode(id) {
   return (
@@ -38,7 +39,13 @@ function normalizeCode(value) {
 }
 function codeDesk(code) {
   const c = normalizeCode(code);
-  const id=casePrefixes.indexOf(c[0]);return c.length===6 && id>=0 && /^[A-HJ-NP-Z2-9]{5}$/.test(c.slice(1)) && D[id] ? id : null;
+  const id = casePrefixes.indexOf(c[0]);
+  return c.length === 6 &&
+    id >= 0 &&
+    /^[A-HJ-NP-Z2-9]{5}$/.test(c.slice(1)) &&
+    D[id]
+    ? id
+    : null;
 }
 function assignedSeat(mode, id) {
   const caller = D[id]?.direction === "Outbound" ? "Agent" : "Customer";
@@ -58,7 +65,7 @@ function roomSetup(mode, id, code = "", error = "", draft = null) {
  <label class="field"><span id="profile-name-label">${role || "Your"} practice name</span><input name="practiceName" required maxlength="48" autocomplete="off" value="${esc(draft?.name || "")}" placeholder="e.g. Alex Reyes"></label>
  <div id="customer-fields" ${role === "Customer" ? "" : "hidden"}><label class="field">City or branch <small>(optional)</small><input name="city" maxlength="70" value="${esc(draft?.city || "")}" autocomplete="off"></label><label class="field">Fictional callback number <small>(optional)</small><input name="callback" maxlength="32" value="${esc(draft?.callback || "")}" autocomplete="off"></label><label class="field">Reason for calling <small>(optional)</small><textarea name="concern" rows="2" maxlength="350" placeholder="Leave blank to use the scenario brief.">${esc(draft?.concern || "")}</textarea></label></div>
  <label class="mic-prep"><input type="checkbox" name="prepareMic" checked><span>Prepare microphone before connecting<small>Recommended for phone hotspots. Allow the microphone and local network if your browser asks. No voice is sent before the call is answered.</small></span></label>
- <p class="sub">Use made-up details only. Your partner sees your practice profile.</p><p class="error" role="alert">${esc(error)}</p><div class="actions setup-actions"><button class="btn orange">${I(host ? "plus" : "phone-call")}${host ? "Create room" : "Join room"}</button>${button("Test network", "testRelay(this)", "", "wifi")}</div><p class="relay-result" role="status"></p></form></div>`);
+ <label class="mic-prep"><input type="checkbox" name="recordConsent"><span>I agree to record this call for teacher review<small>Optional. If both people agree, both voices are automatically saved on both devices after the call. Either person may export their copy. Leave unchecked to practice without recording.</small></span></label><p class="sub">Blank customer contact fields get fictional defaults. Use fictional details only. The customer’s name appears among training accounts; their full contact card opens only after they confirm the match.</p><p class="error" role="alert">${esc(error)}</p><div class="actions setup-actions"><button class="btn orange">${I(host ? "plus" : "phone-call")}${host ? "Create room" : "Join room"}</button>${button("Test network", "testRelay(this)", "", "wifi")}</div><p class="relay-result" role="status"></p></form></div>`);
 }
 function seatSummary(mode, id) {
   const d = D[id];
@@ -89,6 +96,7 @@ function submitRoomSetup(f, mode, id) {
   }
   const profile = cleanProfile({
     role: assignedSeat(mode, id),
+    consent: el.recordConsent.checked,
     name: el.practiceName.value,
     city: el.city.value,
     callback: el.callback.value,
@@ -97,6 +105,16 @@ function submitRoomSetup(f, mode, id) {
   if (!profile) {
     el.practiceName.focus();
     return toast("Enter a practice name.");
+  }
+  if (profile.role === "Customer") {
+    const n = crypto.getRandomValues(new Uint16Array(2));
+    profile.callback ||= "DEMO-" + String(1000 + (n[0] % 9000));
+    profile.city ||= [
+      "Central training branch",
+      "East training branch",
+      "North training branch",
+      "South training branch",
+    ][n[1] % 4];
   }
   connectRoom(mode, id, code, profile, el.prepareMic.checked);
 }

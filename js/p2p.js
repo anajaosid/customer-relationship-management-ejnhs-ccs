@@ -29,30 +29,41 @@ class P2PRoom {
   async register(m) {
     const host = m.t === "create",
       code = host ? makeRoomCode(m.scenario) : normalizeCode(m.code);
-    const prefix = "ejnhs-ccs-v7-";
+    const prefix = "ejnhs-ccs-v9-";
     this.ishost = host;
-    this.me = m.profile; this.voiceMethod=practicePrefs.voice;
+    this.me = m.profile;
+    this.publicProfile = setupDirectory(this, m.profile);
+    this.voiceMethod = practicePrefs.voice;
     this.scenario = m.scenario;
     this.code = code;
     this.rtcConfig = await roomIceConfig();
     if (this.closed) return;
-    const peer = new Peer(prefix + (host ? code : Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("")), {
-      debug: 0,
-      ...(window.RELAY_PEER_OPTIONS || {}),
-      config: this.rtcConfig,
-    });
-    this.broker = peer;peer.on("call",c=>receiveClassic(this,c));
+    const peer = new Peer(
+      prefix +
+        (host
+          ? code
+          : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+              b.toString(16).padStart(2, "0"),
+            ).join("")),
+      {
+        debug: 0,
+        ...(window.RELAY_PEER_OPTIONS || {}),
+        config: this.rtcConfig,
+      },
+    );
+    this.broker = peer;
+    peer.on("call", (c) => receiveClassic(this, c));
     this.iceServers = peer.options.config?.iceServers;
     peer.on("open", () => {
       if (this.closed) return;
       if (host) this.emit({ t: "created", code });
       else {
         this.emit({ t: "progress", message: "Contacting the room creator…" });
-        this.directoryOpen=true;
+        this.directoryOpen = true;
         const call = peer.connect(prefix + code, {
           reliable: true,
           serialization: "json",
-          metadata: { version: 7, scenario: m.scenario, role: m.profile.role },
+          metadata: { version: 9, scenario: m.scenario, role: m.profile.role },
         });
         this.listen(call, false);
         this.link = call;
@@ -61,7 +72,7 @@ class P2PRoom {
             t: "progress",
             message: "Connected. Confirming your scenario…",
           });
-          call.send({ t: "intro", profile: this.me });
+          call.send({ t: "intro", profile: this.publicProfile });
         });
       }
     });
@@ -73,7 +84,7 @@ class P2PRoom {
       const meta = call.metadata || {};
       const reason = this.link
         ? "This room already has two participants."
-        : meta.version !== 7
+        : meta.version !== 9
           ? "Unsupported practice client."
           : meta.role !== otherSeat(this.me.role)
             ? `The creator is the ${this.me.role.toLowerCase()}. Refresh both browsers and use a new room code.`
@@ -88,13 +99,20 @@ class P2PRoom {
         return;
       }
       this.link = call;
-      this.emit({t:"progress",message:"Join request received. Checking the path between devices…"});
+      this.emit({
+        t: "progress",
+        message: "Join request received. Checking the path between devices…",
+      });
       this.listen(call, true);
       const pending = setTimeout(() => {
         if (this.link === call && !this.introduced) {
           this.link = null;
           call.close();
-          this.emit({t:"progress",message:"The join request arrived, but no room connection opened. Keep this room open and have your partner retry. If it repeats, test TURN on both devices."});
+          this.emit({
+            t: "progress",
+            message:
+              "The join request arrived, but no room connection opened. Keep this room open and have your partner retry. If it repeats, test TURN on both devices.",
+          });
         }
       }, 45000);
       call.on("close", () => clearTimeout(pending));
@@ -126,15 +144,28 @@ class P2PRoom {
     });
   }
   listen(link, host) {
-    const pc=link.peerConnection;
-    if(!host && pc)pc.addEventListener('signalingstatechange',()=>{
-      if(!this.closed && !this.introduced && pc.remoteDescription && !this.answeredOffer){this.answeredOffer=true;this.emit({t:'progress',message:'Creator replied. Checking direct and relay paths between devices…'})}
-    });
+    const pc = link.peerConnection;
+    if (!host && pc)
+      pc.addEventListener("signalingstatechange", () => {
+        if (
+          !this.closed &&
+          !this.introduced &&
+          pc.remoteDescription &&
+          !this.answeredOffer
+        ) {
+          this.answeredOffer = true;
+          this.emit({
+            t: "progress",
+            message:
+              "Creator replied. Checking direct and relay paths between devices…",
+          });
+        }
+      });
     link.on("data", (m) => {
       if (this.closed || this.link !== link || !m || typeof m !== "object")
         return;
       if (host && m.t === "intro" && !this.introduced) {
-        const profile = cleanProfile(m.profile);
+        const profile = readIntro(m.profile, this);
         if (!profile || profile.role !== otherSeat(this.me.role)) {
           this.link = null;
           link.close();
@@ -145,13 +176,14 @@ class P2PRoom {
           t: "joined",
           code: this.code,
           scenario: this.scenario,
-          profile: this.me,voiceMethod:this.voiceMethod,
+          profile: this.publicProfile,
+          voiceMethod: this.voiceMethod,
         });
         this.emit({ t: "peer", profile });
         return;
       }
       if (!host && m.t === "joined" && !this.introduced) {
-        const profile = cleanProfile(m.profile);
+        const profile = readIntro(m.profile, this);
         if (
           !profile ||
           profile.role !== otherSeat(this.me.role) ||
@@ -170,9 +202,15 @@ class P2PRoom {
       }
       if (
         !this.introduced ||
-        !["ice", "voice-fallback", "room-app", "left", this.ishost ? "offer" : "answer"].includes(
-          m.t,
-        )
+        ![
+          "ice",
+          "lookup",
+          "lookup-result",
+          "voice-fallback",
+          "room-app",
+          "left",
+          this.ishost ? "offer" : "answer",
+        ].includes(m.t)
       )
         return;
       if (m.t === "left") this.depart();
@@ -181,28 +219,45 @@ class P2PRoom {
     link.on("close", () => {
       if (this.link !== link) return;
       if (host && !this.introduced) {
-        this.emit({t:'progress',message:'Join request received, but the connection closed before entry. The room is open for another try.'});
+        this.emit({
+          t: "progress",
+          message:
+            "Join request received, but the connection closed before entry. The room is open for another try.",
+        });
         this.link = null;
         return;
       }
-      if(!host&&!this.introduced){this.emit({t:'error',message:this.joinFailure()});return}
+      if (!host && !this.introduced) {
+        this.emit({ t: "error", message: this.joinFailure() });
+        return;
+      }
       this.depart();
     });
     link.on("error", () => {
       if (this.link !== link) return;
       if (host && !this.introduced) {
-        this.emit({t:'progress',message:'Join request received, but the connection closed before entry. The room is open for another try.'});
+        this.emit({
+          t: "progress",
+          message:
+            "Join request received, but the connection closed before entry. The room is open for another try.",
+        });
         this.link = null;
         return;
       }
-      if(!host&&!this.introduced){this.emit({t:'error',message:this.joinFailure()});return}
+      if (!host && !this.introduced) {
+        this.emit({ t: "error", message: this.joinFailure() });
+        return;
+      }
       this.depart();
     });
   }
-  joinFailure(){
-    if(this.ishost||!this.directoryOpen)return "The public room directory did not finish connecting. Check internet access on this device and retry.";
-    if(this.link?.open)return "The room connection opened, but the creator did not confirm entry. Reopen the same site on both devices and create a fresh room.";
-    if(this.answeredOffer || this.link?.peerConnection?.remoteDescription)return "The creator replied, but WebRTC could not open the room connection. On a hotspot, allow microphone and local network access if prompted. Run Test network on both devices. If no relay is reachable, configure a managed TURN relay or try another Wi-Fi network.";
+  joinFailure() {
+    if (this.ishost || !this.directoryOpen)
+      return "The public room directory did not finish connecting. Check internet access on this device and retry.";
+    if (this.link?.open)
+      return "The room connection opened, but the creator did not confirm entry. Reopen the same site on both devices and create a fresh room.";
+    if (this.answeredOffer || this.link?.peerConnection?.remoteDescription)
+      return "The creator replied, but WebRTC could not open the room connection. On a hotspot, allow microphone and local network access if prompted. Run Test network on both devices. If no relay is reachable, configure a managed TURN relay or try another Wi-Fi network.";
     return "The directory connected, but this device did not receive a reply from the creator. Keep the laptop tab awake. Check whether it says ‘Join request received’, then retry using its fresh invite.";
   }
   depart() {
@@ -234,17 +289,48 @@ function joinLive(code, id = null) {
 }
 // Browsers may restrict the local ICE addresses available to a data-only call
 // before media permission. Request it from the user's click, before constructing Peer.
-async function prepareRoomMic(l){
-  if(!navigator.mediaDevices?.getUserMedia)return;
-  let expired=false,timer;
-  const request=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false}).then(stream=>{
-    if(expired||live!==l||l.ws.closed){stream.getTracks().forEach(t=>t.stop());return}
-    stream.getAudioTracks().forEach(t=>t.enabled=false); l.stream=stream;l.preparedMic=true;
-  }).catch(()=>{});
-  try{await Promise.race([request,new Promise(resolve=>{timer=setTimeout(resolve,10000)})])}finally{expired=true;clearTimeout(timer)}
+async function prepareRoomMic(l) {
+  if (!navigator.mediaDevices?.getUserMedia) return;
+  let expired = false,
+    timer;
+  const request = navigator.mediaDevices
+    .getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+      video: false,
+    })
+    .then((stream) => {
+      if (expired || live !== l || l.ws.closed) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      stream.getAudioTracks().forEach((t) => (t.enabled = false));
+      l.stream = stream;
+      l.preparedMic = true;
+    })
+    .catch(() => {});
+  try {
+    await Promise.race([
+      request,
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 10000);
+      }),
+    ]);
+  } finally {
+    expired = true;
+    clearTimeout(timer);
+  }
 }
-function activatePreparedMic(l){if(!l.preparedMic)return;l.preparedMic=false;l.micOn=true;l.stream?.getAudioTracks().forEach(t=>t.enabled=true)}
-function connectRoom(t, id, code, profile, prepareMic=false) {
+function activatePreparedMic(l) {
+  if (!l.preparedMic) return;
+  l.preparedMic = false;
+  l.micOn = true;
+  l.stream?.getAudioTracks().forEach((t) => (t.enabled = true));
+}
+function connectRoom(t, id, code, profile, prepareMic = false) {
   if (connecting) return;
   closeModal();
   if (!navigator.onLine)
@@ -280,30 +366,29 @@ function connectRoom(t, id, code, profile, prepareMic=false) {
     micBusy: false,
   };
   live = l;
+  voiceEngine(l);
   show(
     `<div class="eyebrow gray">${D[id].direction} / ${esc(profile.role)}</div><h2>${t === "create" ? "Creating your room" : "Joining your room"}</h2><p id="join-progress" role="status">Connecting to the public room directory…</p><div class="actions setup-actions">${button("Cancel", "disconnect();closeModal()")}</div></div>`,
   );
-  const progress=document.getElementById('join-progress');
-  if(prepareMic)progress.textContent='Allow microphone access if prompted. Preparing the room connection…';
-  const micReady=prepareMic?prepareRoomMic(l):Promise.resolve();
+  const progress = document.getElementById("join-progress");
+  if (prepareMic)
+    progress.textContent =
+      "Allow microphone access if prompted. Preparing the room connection…";
+  const micReady = prepareMic ? prepareRoomMic(l) : Promise.resolve();
   let timeout;
-  ws.onopen=async()=>{
-    await micReady;if(live!==l||ws.closed)return;
-    progress.textContent='Connecting to the public room directory…';
+  ws.onopen = async () => {
+    await micReady;
+    if (live !== l || ws.closed) return;
+    progress.textContent = "Connecting to the public room directory…";
     timeout = setTimeout(() => {
-    if (connecting && live === l) {
-      const reason=ws.joinFailure();
-      disconnect();
-      roomSetup(
-        t,
-        id,
-        code,
-        reason,
-        profile,
-      );
-    }
-  }, 55000);
-  ws.send(JSON.stringify({ t, scenario: id, code, profile }));};
+      if (connecting && live === l) {
+        const reason = ws.joinFailure();
+        disconnect();
+        roomSetup(t, id, code, reason, profile);
+      }
+    }, 55000);
+    ws.send(JSON.stringify({ t, scenario: id, code, profile }));
+  };
   let chain = Promise.resolve();
   ws.onmessage = (e) => {
     chain = chain
@@ -313,7 +398,11 @@ function connectRoom(t, id, code, profile, prepareMic=false) {
         if (m.t === "progress") {
           const el = $("#join-progress");
           if (el) el.textContent = m.message;
-          if(l.isCreator && l.phase==='waiting'){l.joinNotice=m.message;const n=document.getElementById('join-notice');if(n)n.textContent=m.message}
+          if (l.isCreator && l.phase === "waiting") {
+            l.joinNotice = m.message;
+            const n = document.getElementById("join-notice");
+            if (n) n.textContent = m.message;
+          }
           return;
         }
         if (m.t === "error") {
@@ -331,7 +420,12 @@ function connectRoom(t, id, code, profile, prepareMic=false) {
           connecting = false;
           l.code = m.code;
           active = makeSession(m.scenario ?? id, "live", profile.role);
-          l.voiceMethod=m.t==='created'?ws.voiceMethod:(m.voiceMethod==='shared'?'shared':'classic');
+          l.voiceMethod =
+            m.t === "created"
+              ? ws.voiceMethod
+              : m.voiceMethod === "shared"
+                ? "shared"
+                : "classic";
           active.me = profile;
           active.partner = m.profile || null;
           if (m.t === "created") {
@@ -358,7 +452,9 @@ function connectRoom(t, id, code, profile, prepareMic=false) {
             return;
           }
           l.endedAt = Date.now();
-          l.phase = "ended";disposeClassic(l);
+          finishReview(l);
+          l.phase = "ended";
+          disposeClassic(l);
           l.status = "Call ended · partner left";
           l.code = "";
           l.pc?.close();
@@ -368,7 +464,15 @@ function connectRoom(t, id, code, profile, prepareMic=false) {
           render();
           return;
         }
-        if(m.t==='voice-fallback'){if(['connecting','connected','ringing'].includes(l.phase))fallbackVoice(l);return}
+        if (m.t === "lookup" || m.t === "lookup-result") {
+          handleLookup(l, m);
+          return;
+        }
+        if (m.t === "voice-fallback") {
+          if (["connecting", "connected", "ringing"].includes(l.phase))
+            fallbackVoice(l);
+          return;
+        }
         if (m.t === "room-app") {
           if (
             l.ch?.readyState === "open" &&
@@ -452,15 +556,21 @@ async function answerIncoming() {
   let l = live;
   if (!l || l.phase !== "incoming") return;
   callRinger.release();
+  l.ctx?.resume().catch(() => {});
   l.phase = "connecting";
   setLiveStatus("Connecting voice call");
   activatePreparedMic(l);
-  if (!l.stream) await Promise.race([toggleMic(),new Promise(r=>setTimeout(r,1800))]);
-  if(!usableRoom(l))return;
-  if(l.voiceMethod==='classic'){if(startClassic(l))return;fallbackVoice(l);return}
+  if (!l.stream)
+    await Promise.race([toggleMic(), new Promise((r) => setTimeout(r, 1800))]);
+  if (!usableRoom(l)) return;
+  if (l.voiceMethod === "classic") {
+    if (startClassic(l)) return;
+    fallbackVoice(l);
+    return;
+  }
   await startSharedVoice(l);
 }
-async function startSharedVoice(l){
+async function startSharedVoice(l) {
   try {
     let pc = await peer(l);
     if (live !== l || !l.code) return;
@@ -485,7 +595,9 @@ function endCall() {
   l.ws.close();
   l.code = "";
   l.endedAt = Date.now();
-  l.phase = "ended";disposeClassic(l);
+  finishReview(l);
+  l.phase = "ended";
+  disposeClassic(l);
   l.ch?.close();
   l.pc?.close();
   l.stream?.getTracks().forEach((t) => t.stop());
@@ -528,10 +640,7 @@ async function peer(l) {
   };
   pc.ontrack = (e) => {
     if (live !== l) return;
-    $("#remote").srcObject = e.streams[0] || new MediaStream([e.track]);
-    $("#remote")
-      .play()
-      .catch(() => toast("Select Play partner audio to hear the call."));
+    receiveAudio(l, e.streams[0] || new MediaStream([e.track]));
   };
 
   pc.onconnectionstatechange = () => {
@@ -550,7 +659,13 @@ async function flushIce(l) {
   l.candidates = [];
 }
 function openRoomAudio(l) {
-  if(live!==l)return; if(l.ch){l.phase="connected";setLiveStatus("Live call connected");noteVoiceRoute(l);return}
+  if (live !== l) return;
+  if (l.ch) {
+    l.phase = "connected";
+    setLiveStatus("Live call connected");
+    noteVoiceRoute(l);
+    return;
+  }
   const channel = {
     readyState: "open",
     send: (body) => signal(l, { t: "room-app", body }),
@@ -566,7 +681,9 @@ function attachChannel(l, ch) {
   ch.onopen = () => {
     if (live === l) {
       l.phase = "connected";
-      l.callStart ||= Date.now();noteVoiceRoute(l);
+      connectedReview(l);
+      l.callStart ||= Date.now();
+      noteVoiceRoute(l);
       reportMic(l);
       setLiveStatus("Live call connected");
     }
@@ -610,7 +727,8 @@ async function toggleMic() {
   if (!l.code && l.ch?.readyState !== "open")
     return toast("This room has ended. Start a new room for another call.");
   if (l.stream) {
-    l.preparedMic=false;l.micOn = !l.micOn;
+    l.preparedMic = false;
+    l.micOn = !l.micOn;
     l.stream.getTracks().forEach((t) => (t.enabled = l.micOn));
     reportMic(l);
     render();
@@ -621,7 +739,11 @@ async function toggleMic() {
   l.micBusy = true;
   try {
     let stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true },
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
       video: false,
     });
     if (l !== live || !l.code) {
@@ -629,6 +751,8 @@ async function toggleMic() {
       return;
     }
     l.stream = stream;
+    wireSources(l);
+    maybeRecord(l);
     l.micOn = true;
     if (l.trans) await l.trans.sender.replaceTrack(stream.getAudioTracks()[0]);
     reportMic(l);
@@ -645,6 +769,7 @@ async function toggleMic() {
   }
 }
 function playAudio() {
+  live?.ctx?.resume().catch(() => {});
   if (!$("#remote").srcObject)
     return toast(
       "No partner audio yet. Ask your partner to enable their microphone.",
@@ -688,7 +813,9 @@ function disconnect() {
   let l = live;
   live = null;
   connecting = false;
-  if (!l) return;disposeClassic(l);
+  if (!l) return;
+  finishReview(l);
+  disposeClassic(l);
   l.stream?.getTracks().forEach((t) => t.stop());
   l.ch?.close();
   l.pc?.close();
